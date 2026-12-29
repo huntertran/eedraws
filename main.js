@@ -1,703 +1,327 @@
-let originalData;
-let categories = [];
+(() => {
+    'use strict';
 
-let historyChart      = null;
-let distributionChart = null;
-let heatmapChart      = null;
-let invitationsChart  = null;
-let scatterChart      = null;
-let historyDefaultRange   = { start: null, end: null };
-let lastRoundVM           = null;
-let suppressCategoryUpdate = false;
-
-const COLORWAY = ['#E03028','#D4A017','#4A9EDB','#5BC99C','#C065D0','#F07843','#73BFA0','#E87060'];
-
-const THEME = {
-    bg:      '#0D1117',
-    surface: '#131920',
-    grid:    '#1A2230',
-    axis:    '#344050',
-    label:   '#9BBCCC',
-    text:    '#E8F2FA',
-    red:     '#C4261B',
-    redBright:'#E03028',
-    font:    "'IBM Plex Mono', 'Courier New', monospace",
-};
-
-function hexToRgba(hex, alpha) {
-    const r = parseInt(hex.slice(1, 3), 16);
-    const g = parseInt(hex.slice(3, 5), 16);
-    const b = parseInt(hex.slice(5, 7), 16);
-    return `rgba(${r},${g},${b},${alpha})`;
-}
-
-function darkTooltip(extra) {
-    return Object.assign({
-        backgroundColor: 'rgba(13,17,23,0.97)',
-        borderColor: THEME.grid,
-        borderWidth: 1,
-        textStyle: { color: THEME.text, fontFamily: THEME.font, fontSize: 11 },
-        extraCssText: 'border-radius:2px; box-shadow:0 4px 20px rgba(0,0,0,0.5);',
-    }, extra);
-}
-
-function darkAxis(extra) {
-    return Object.assign({
-        axisLine:  { lineStyle: { color: THEME.grid } },
-        axisTick:  { lineStyle: { color: THEME.axis } },
-        axisLabel: { color: THEME.label, fontFamily: THEME.font, fontSize: 10 },
-        splitLine: { lineStyle: { color: THEME.grid, type: 'dashed' } },
-    }, extra);
-}
-
-// ── DATA FETCHING ──────────────────────────────────────────────────────────────
-
-async function start() {
-    try {
-        originalData = await fetchDataAndStore();
-        getCategories(originalData); // populates categories[]
-
-        lastRoundVM = new LastRoundViewModel(originalData.rounds[0]);
-        ko.applyBindings(lastRoundVM, document.getElementById('latest-draw-container'));
-        ko.applyBindings(categories, document.getElementById('category-select-container'));
-
-        // Set default category to the last draw's category, suppressing redraws during init
-        suppressCategoryUpdate = true;
-        const defaultCat = originalData.rounds[0].drawName;
-        categories.forEach(cat => { if (cat.name === defaultCat) cat.selected(true); });
-        suppressCategoryUpdate = false;
-
-        drawAllCharts();
-
-        const overlay = document.getElementById('loading-overlay');
-        overlay.classList.add('hidden');
-        setTimeout(() => { overlay.style.display = 'none'; }, 450);
-
-        document.getElementById('filter-callout').classList.add('visible');
-    } catch (err) {
-        console.error(err);
-        const overlay = document.getElementById('loading-overlay');
-        overlay.querySelector('.loading-score').textContent = '!';
-        overlay.querySelector('.loading-text').textContent = 'Failed to load data';
+    const $ = selector => document.querySelector(selector);
+    const screen = $('#screen'), editor = $('#editor');
+    const url = 'https://www.canada.ca/content/dam/ircc/documents/json/ee_rounds_123_en.json';
+    const params = new URLSearchParams(location.search);
+    const pages = {overview:'Overview', compare:'Compare', pool:'Candidate pool', history:'Draw history'};
+    const ranges = ['3m','6m','1y','2y','all'];
+    const read = key => {
+        try { return JSON.parse(localStorage.getItem('ee.' + key)); } catch { return null; }
+    };
+    function save(key, value) {
+        try { localStorage.setItem('ee.' + key, JSON.stringify(value)); }
+        catch { if (key !== 'cache') toast('Storage unavailable. Changes will last for this visit.'); }
     }
-}
+    const stored = read('score');
+    let score = Number.isInteger(stored) && stored >= 0 && stored <= 1200 ? stored : null;
+    let dark = typeof read('dark') === 'boolean' ? read('dark') : matchMedia('(prefers-color-scheme: dark)').matches;
+    let rows = [], categories = [], selected = [], asOf, timer;
+    let range = [params.get('range'), read('range'), '1y'].find(r => ranges.includes(r));
+    let historyParams = new URLSearchParams([...params].filter(([k]) => k.startsWith('h_')));
+    const page = () => Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+    const escape = value => String(value).replace(/[<>&"']/g, c => ({
+        '<':'&lt;', '>':'&gt;', '&':'&amp;', '"':'&quot;', "'":'&#39;'
+    })[c]);
+    const number = n => n.toLocaleString('en-CA');
+    const date = (iso, short = false) => new Date(iso).toLocaleDateString('en-US', {
+        timeZone:'UTC', day:'numeric', month:short ? 'short' : 'long', year:'numeric'
+    });
+    const icon = path => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+    const arrow = icon('<path d="M4 12h16m-6-6 6 6-6 6"/>');
+    const colorOrder = [
+        'Researchers with Canadian Work Experience', 'French language proficiency',
+        'Skilled Military Recruits', 'Canadian Experience Class', 'Provincial Nominee Program',
+        'STEM occupations', 'Transport occupations', 'Trade occupations',
+        'Senior managers with Canadian Work Experience', 'Healthcare and social services occupations',
+        'Physicians with Canadian Work Experience', 'Education occupations', 'Healthcare occupations',
+        'General', 'Agriculture and agri-food occupations', 'No Program Specified',
+        'Federal Skilled Worker', 'Federal Skilled Trades'
+    ];
+    const palettes = [
+        ['#195ed8','#008677','#924ac5','#c24d18','#b12a6a','#266778','#9a6c02','#495ab1','#507702','#963f3e','#846019','#2f5b87','#23704d','#a13491','#8d562b','#595e71','#8856a7','#00788c'],
+        ['#7eb5ff','#4edbc1','#c69eff','#ff9965','#ff84b2','#7ad2e8','#fbd069','#a7b1ff','#bde471','#ff928c','#ffe0a3','#a0d9ff','#70e89e','#e892d6','#e8ac83','#becee5','#dbbbf7','#61cddb']
+    ];
+    // Assign by category, independently of which series are toggled on the chart.
+    const color = name => {
+        const palette = palettes[Number(dark)];
+        const i = colorOrder.indexOf(name);
+        return i === -1 ? 'hsl(' + (categories.indexOf(name)*137 % 360) + ' 65% ' + (dark ? 72 : 37) + '%)' : palette[i];
+    };
 
-async function fetchDataAndStore() {
-    const today = new Date().toISOString().slice(0, 10);
-    const url = `https://www.canada.ca/content/dam/ircc/documents/json/ee_rounds_123_en.json?date=${today}`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-    return response.json();
-}
+    function toast(text) {
+        $('#toast').textContent = text;
+        clearTimeout(timer);
+        timer = setTimeout(() => $('#toast').textContent = '', 3800);
+    }
 
-function getCategories(data) {
-    let x = [], y = [], z = [], text = [];
-    let selectedCategories = [];
-    let category = new Set();
+    function theme() {
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        $('#theme').innerHTML = icon(dark ?
+            '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>' :
+            '<path d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>');
+        const label = dark ? 'Use light mode' : 'Use dark mode';
+        $('#theme').title = label;
+        $('#theme').setAttribute('aria-label',label);
+    }
 
-    for (let i = 0; i < data.rounds.length; i++) {
-        if (selectedCategories.length > 0 && !selectedCategories.includes(data.rounds[i].drawName)) continue;
-
-        x.push(data.rounds[i].drawDate);
-        y.push(parseInt(data.rounds[i].drawCRS));
-        z.push(parseScoreBands(data.rounds[i]));
-        text.push(data.rounds[i].drawCRS);
-
-        if (!category.has(data.rounds[i].drawName)) {
-            category.add(data.rounds[i].drawName);
-            categories.push(new Category(data.rounds[i].drawName));
+    function hero() {
+        const [latest, prev] = rows.filter(r => r.category === rows[0].category);
+        function metric(title, key) {
+            const diff = prev && latest[key] - prev[key];
+            const change = !prev ? '' : diff === 0 ? 'Same' :
+                (diff > 0 ? '↑ ' : '↓ ') + number(Math.abs(diff));
+            return `<div><dt>${title}</dt><dd>${number(latest[key])}${prev ? `<span>${change}</span>` : ''}</dd></div>`;
         }
-    }
-    return { x, y, z, text, category };
-}
-
-function prepareData(data, singleCategory) {
-    let x = [], y = [], z = [], text = [];
-    let category = new Set();
-
-    for (let i = 0; i < data.rounds.length; i++) {
-        if (singleCategory != data.rounds[i].drawName) continue;
-        x.push(data.rounds[i].drawDate);
-        y.push(parseInt(data.rounds[i].drawCRS));
-        z.push(parseScoreBands(data.rounds[i]));
-        text.push(data.rounds[i].drawCRS);
-        if (!category.has(data.rounds[i].drawName)) category.add(data.rounds[i].drawName);
-    }
-    return { x, y, z, text, category };
-}
-
-function parseScoreBands(round) {
-    const fields = ['dd1','dd2','dd4','dd5','dd6','dd7','dd8','dd10','dd11','dd12','dd13','dd14','dd15','dd16','dd17'];
-    return fields.map(f => parseInt(round[f].replace(/,/g, '')));
-}
-
-// ── CHARTS ────────────────────────────────────────────────────────────────────
-
-function drawCRSScoreHistory() {
-    const el = document.getElementById('ee-draws');
-    if (!historyChart) {
-        historyChart = echarts.init(el);
-        window.addEventListener('resize', () => historyChart.resize());
+        const days = Math.floor((Date.parse(asOf)-Date.parse(latest.date))/86400000);
+        return `<section class="hero">
+            <div class="hero-meta"><strong>Latest draw #${escape(latest.id)}</strong><span>${date(latest.date)}</span></div>
+            <h1>${escape(latest.category)}</h1>
+            <dl>${metric('CRS cutoff','score')}${metric('Invitations issued','invitations')}</dl>
+            <p>${prev ? `Compared with draw #${escape(prev.id)} on ${date(prev.date,true)}` :
+                'First recorded draw in this category'}${days > 0 ? ` · ${days} day${days===1?'':'s'} ago` : ''}</p>
+        </section>`;
     }
 
-    const activeNames = getActiveCategories();
-    const activeCats = categories.filter(cat => activeNames.includes(cat.name));
-    let lastDate, earlyDate;
+    function tracker() {
+        return `<div class="tracker">${selected.map(category => {
+            const [r,prev] = rows.filter(item => item.category === category);
+            const gap = score === null ? null : score - r.score;
+            const status = gap === null ? (prev ? `Previous cutoff ${prev.score}` : 'First draw') :
+                gap === 0 ? 'Your score matches' : `You’re ${Math.abs(gap)} ${gap>0?'above':'below'}`;
+            return `<article class="panel tracked">
+                <h3><i style="background:${color(category)}"></i>${escape(category)}</h3>
+                <div class="tracked-score"><strong>${r.score}</strong> CRS
+                    <span class="${gap!==null?'personal':''}">${status}</span></div>
+                <p>${date(r.date,true)} · ${number(r.invitations)} invitations</p>
+            </article>`;
+        }).join('')}</div>`;
+    }
 
-    const series = activeCats.map((cat, i) => {
-        const d = prepareData(originalData, cat.name);
-        const color = COLORWAY[i % COLORWAY.length];
+    function tools(title, tag = 'h1', track = true) {
+        return `<div class="section-title"><${tag}>${title}</${tag}>
+            <div class="actions">
+                <button class="control" data-edit="score">
+                    ${icon('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>')}
+                    ${score === null ? 'Add my CRS' : 'My CRS · '+score}
+                </button>
+                ${track ? `<button class="control primary" data-edit="categories">
+                    ${icon('<path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>')}
+                    Categories · ${selected.length}
+                </button>` : ''}
+            </div></div>`;
+    }
 
-        if (!lastDate || d.x[0] > lastDate) lastDate = d.x[0];
-        const prevLen = Math.min(10, d.x.length - 1);
-        if (!earlyDate || d.x[prevLen] < earlyDate) earlyDate = d.x[prevLen];
+    function poolSummary() {
+        const pool = DrawData.summary(rows);
+        if (!pool) return '<section class="panel"><h2>Candidate pool</h2><p>No pool snapshot available.</p></section>';
+        const max = Math.max(1,...pool.bands.map(b => b.value));
+        return `<section class="panel pool-mini">
+            <h2><a href="#pool">Candidate pool ${arrow}</a></h2>
+            <p><b>${number(pool.total)}</b> candidates</p>
+            <div class="pool-axis"><span>CRS range</span><span>Candidates</span></div>
+            ${pool.bands.map(b => {
+                const [min, high] = b.label.split('–').map(Number);
+                const mine = score !== null && score >= min && score <= high;
+                return `<div class="band${mine?' mine':''}"><span>${b.label}${mine?' ✦':''}</span>
+                    <span class="bar"><i style="width:${b.value/max*100}%"></i></span><b>${number(b.value)}</b></div>`;
+            }).join('')}
+            <p class="pool-note">${score!==null?'✦ Your band · ':''}${escape(pool.date)}</p>
+        </section>`;
+    }
 
-        return {
-            name: cat.name,
-            type: 'line',
-            smooth: 0.4,
-            color,
-            symbolSize: 5,
-            symbol: 'circle',
-            lineStyle: { width: 2.5 },
-            areaStyle: {
-                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                    { offset: 0, color: hexToRgba(color, 0.18) },
-                    { offset: 1, color: hexToRgba(color, 0) },
-                ])
+    function context() {
+        return {rows, selected, score, range, color, escape, dark, asOf, historyParams,
+            setRange(value) {
+                range = value;
+                save('range',value);
+                window.renderCharts($('#charts'), context());
             },
-            emphasis: { focus: 'series' },
-            data: d.x.map((date, j) => [date, d.y[j]]),
+            setHistoryParams(value) { historyParams = new URLSearchParams(value); }
         };
-    });
-
-    const end = new Date(lastDate);
-    end.setDate(end.getDate() + 3);
-    const endStr = end.toISOString().slice(0, 10);
-
-    historyDefaultRange = { start: earlyDate, end: endStr };
-
-    historyChart.setOption({
-        backgroundColor: THEME.bg,
-        color: COLORWAY,
-        tooltip: darkTooltip({
-            trigger: 'axis',
-            axisPointer: {
-                type: 'cross',
-                lineStyle: { color: THEME.axis },
-                crossStyle: { color: THEME.axis },
-                label: { backgroundColor: THEME.surface, color: THEME.label, fontFamily: THEME.font, fontSize: 10 },
-            },
-            formatter(params) {
-                const date = params[0].axisValue;
-                const rows = params.map(p =>
-                    `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};margin-right:6px"></span>${p.seriesName}: <b>${p.value[1]}</b>`
-                ).join('<br>');
-                return `<div style="margin-bottom:4px;color:${THEME.label}">${date}</div>${rows}`;
-            },
-        }),
-        legend: {
-            top: 8,
-            right: 12,
-            textStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-            inactiveColor: THEME.axis,
-        },
-        grid: { top: 50, right: 24, bottom: 80, left: 64 },
-        xAxis: darkAxis({
-            type: 'time',
-            boundaryGap: false,
-            name: 'Draw Date',
-            nameLocation: 'middle',
-            nameGap: 28,
-            nameTextStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-        }),
-        yAxis: darkAxis({
-            type: 'value',
-            name: 'CRS Score',
-            nameLocation: 'middle',
-            nameGap: 48,
-            nameTextStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-            scale: true,
-        }),
-        dataZoom: [
-            {
-                type: 'inside',
-                startValue: earlyDate,
-                endValue: endStr,
-            },
-            {
-                type: 'slider',
-                height: 22,
-                bottom: 10,
-                startValue: earlyDate,
-                endValue: endStr,
-                handleStyle: { color: THEME.red, borderColor: THEME.red },
-                moveHandleStyle: { color: THEME.red },
-                selectedDataBackground: {
-                    lineStyle: { color: THEME.red },
-                    areaStyle: { color: hexToRgba(THEME.red, 0.12) },
-                },
-                dataBackground: {
-                    lineStyle: { color: THEME.axis },
-                    areaStyle: { color: hexToRgba(THEME.axis, 0.08) },
-                },
-                filledColor: hexToRgba(THEME.red, 0.12),
-                borderColor: THEME.grid,
-                backgroundColor: THEME.surface,
-                textStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 10 },
-                labelFormatter(val) {
-                    return new Date(val).toISOString().slice(0, 10);
-                },
-            },
-        ],
-        series,
-    }, { notMerge: true });
-}
-
-function drawLastScoreContribution(data) {
-    const el = document.getElementById('score-distribution');
-    if (!distributionChart) {
-        distributionChart = echarts.init(el);
-        window.addEventListener('resize', () => distributionChart.resize());
     }
 
-    const scoreRanges = ['0-300','301-350','351-400','401-410','411-420','421-430','431-440','441-450','451-460','461-470','471-480','481-490','491-500','501-600','601-1200'];
-    const fields = ['dd17','dd16','dd15','dd14','dd13','dd12','dd11','dd10','dd8','dd7','dd6','dd5','dd4','dd2','dd1'];
-    const counts = fields.map(f => parseInt(data[f].replace(/,/g, '')));
-
-    distributionChart.setOption({
-        backgroundColor: THEME.bg,
-        tooltip: darkTooltip({
-            trigger: 'axis',
-            axisPointer: { type: 'shadow' },
-            formatter: params => {
-                const p = params[0];
-                return `<b>${p.name}</b><br>Profiles: <b>${Number(p.value).toLocaleString()}</b>`;
-            },
-        }),
-        grid: { top: 16, right: 16, bottom: 72, left: 72 },
-        xAxis: darkAxis({
-            type: 'category',
-            data: scoreRanges,
-            name: 'CRS Score Range',
-            nameLocation: 'middle',
-            nameGap: 36,
-            nameTextStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-            axisLabel: { rotate: 35, fontSize: 9 },
-        }),
-        yAxis: darkAxis({
-            type: 'value',
-            name: 'Profiles in pool',
-            nameLocation: 'middle',
-            nameGap: 56,
-            nameTextStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-        }),
-        series: [{
-            type: 'bar',
-            data: counts,
-            barMaxWidth: 36,
-            itemStyle: {
-                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                    { offset: 0, color: THEME.redBright },
-                    { offset: 1, color: '#5C1010' },
-                ]),
-                borderRadius: [2, 2, 0, 0],
-            },
-            emphasis: {
-                itemStyle: {
-                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                        { offset: 0, color: '#FF5548' },
-                        { offset: 1, color: THEME.redBright },
-                    ]),
-                }
-            },
-            label: {
-                show: true,
-                position: 'top',
-                color: THEME.label,
-                fontFamily: THEME.font,
-                fontSize: 9,
-                formatter: params => Number(params.value).toLocaleString(),
-            },
-        }],
-    });
-}
-
-function formatNumber(n) {
-    if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
-    return n.toString();
-}
-
-function drawScoreDistributionsHeatmap() {
-    const el = document.getElementById('score-distributions-heatmap');
-    if (!heatmapChart) {
-        heatmapChart = echarts.init(el);
-        window.addEventListener('resize', () => heatmapChart.resize());
-    }
-
-    const scoreRanges = ['0-300','301-350','351-400','401-410','411-420','421-430','431-440','441-450','451-460','461-470','471-480','481-490','491-500','501-600','601-1200'];
-
-    const active = getActiveCategories();
-    const pairs = originalData.rounds
-        .filter(r => active.includes(r.drawName))
-        .map(r => [r.drawDate, parseScoreBands(r)])
-        .filter(([, z]) => !z.every(v => v === 0 || isNaN(v)))
-        .reverse();
-
-    const dates    = pairs.map(([date]) => date);
-    const zAligned = pairs.map(([, z]) => z);
-
-    let flatData = [];
-    let maxVal = 0;
-
-    for (let di = 0; di < dates.length; di++) {
-        const row = zAligned[di];
-        for (let si = 0; si < scoreRanges.length; si++) {
-            const v = row[si] || 0;
-            if (v > maxVal) maxVal = v;
-            flatData.push([si, di, v]);
+    function render() {
+        const view = page();
+        document.title = pages[view] + ' · Express Entry Draws';
+        for (const a of document.querySelectorAll('nav a')) {
+            if (a.hash === '#' + view) a.setAttribute('aria-current','page');
+            else a.removeAttribute('aria-current');
         }
-    }
-
-    heatmapChart.setOption({
-        backgroundColor: THEME.bg,
-        tooltip: darkTooltip({
-            formatter(params) {
-                const [si, di, v] = params.value;
-                return `<b>${scoreRanges[si]}</b><br>${dates[di]}<br>Profiles: <b>${Number(v).toLocaleString()}</b>`;
-            },
-        }),
-        grid: { top: 16, right: 100, bottom: 80, left: 72 },
-        xAxis: darkAxis({
-            type: 'category',
-            data: scoreRanges,
-            name: 'CRS Score Range',
-            nameLocation: 'middle',
-            nameGap: 38,
-            nameTextStyle: { color: THEME.text, fontFamily: THEME.font, fontSize: 11 },
-            axisLabel: { rotate: 35, fontSize: 10, color: THEME.text, fontFamily: THEME.font },
-            splitArea: { show: false },
-        }),
-        yAxis: darkAxis({
-            type: 'category',
-            data: dates,
-            axisLabel: { fontSize: 10, color: THEME.text, fontFamily: THEME.font },
-            splitArea: { show: false },
-            splitLine: { show: false },
-        }),
-        visualMap: {
-            min: 0,
-            max: maxVal,
-            calculable: true,
-            orient: 'vertical',
-            right: 12,
-            top: 'center',
-            itemWidth: 14,
-            itemHeight: 180,
-            inRange: {
-                color: ['#0D1117', '#2A0A07', '#6B160F', '#C4261B', '#E8352A'],
-            },
-            textStyle: { color: THEME.text, fontFamily: THEME.font, fontSize: 10 },
-            formatter: v => formatNumber(v),
-        },
-        series: [{
-            type: 'heatmap',
-            data: flatData,
-            emphasis: {
-                itemStyle: {
-                    borderColor: '#fff',
-                    borderWidth: 1,
-                    shadowBlur: 8,
-                    shadowColor: hexToRgba(THEME.redBright, 0.5),
-                },
-            },
-            progressive: 1000,
-            animation: false,
-        }],
-    });
-}
-
-function drawInvitationsHistory() {
-    const el = document.getElementById('invitations-history');
-    if (!invitationsChart) {
-        invitationsChart = echarts.init(el);
-        window.addEventListener('resize', () => invitationsChart.resize());
-    }
-
-    const active = getActiveCategories();
-    const catMap = {};
-    const catOrder = [];
-    originalData.rounds.filter(r => active.includes(r.drawName)).forEach(r => {
-        if (!catMap[r.drawName]) {
-            catMap[r.drawName] = [];
-            catOrder.push(r.drawName);
+        if (!rows.length) return;
+        const ctx = context();
+        if (view === 'overview') {
+            screen.innerHTML = hero() + tools('My tracker','h2') + tracker() +
+                `<div class="insights"><div id="charts"></div>${poolSummary()}</div>
+                <div class="more-links"><a href="#compare">Explore draw frequency ${arrow}</a>
+                <a href="#history">All ${rows.length} draws ${arrow}</a></div>`;
+            window.renderCharts($('#charts'),ctx);
+        } else if (view === 'compare') {
+            screen.innerHTML = tools('Compare draws') + '<div id="charts"></div><div id="frequency"></div>';
+            window.renderCharts($('#charts'),ctx);
+            window.renderFrequency($('#frequency'),ctx);
+        } else if (view === 'pool') {
+            screen.innerHTML = tools('Candidate pool','h1',false) + '<div id="pool-detail"></div>';
+            window.renderPool($('#pool-detail'),ctx);
+        } else {
+            screen.innerHTML = '<div class="section-title"><h1>Draw history</h1></div><div id="archive"></div>';
+            window.renderHistory($('#archive'),ctx);
         }
-        catMap[r.drawName].push([r.drawDate, parseInt((r.drawSize || '0').replace(/,/g, ''))]);
-    });
-
-    const series = catOrder.map((name, i) => ({
-        name,
-        type: 'bar',
-        data: catMap[name],
-        color: COLORWAY[i % COLORWAY.length],
-        barMaxWidth: 10,
-        emphasis: { focus: 'series' },
-        itemStyle: { borderRadius: [2, 2, 0, 0] },
-    }));
-
-    // Default view: last ~12 months
-    const cutoff = new Date();
-    cutoff.setFullYear(cutoff.getFullYear() - 1);
-    const cutoffStr = cutoff.toISOString().slice(0, 10);
-
-    invitationsChart.setOption({
-        backgroundColor: THEME.bg,
-        color: COLORWAY,
-        legend: {
-            top: 8,
-            right: 12,
-            textStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-            inactiveColor: THEME.axis,
-        },
-        tooltip: darkTooltip({
-            trigger: 'axis',
-            axisPointer: { type: 'shadow' },
-            formatter(params) {
-                const date = params[0].axisValue;
-                const rows = params
-                    .filter(p => p.value && p.value[1] > 0)
-                    .map(p => `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};margin-right:6px"></span>${p.seriesName}: <b>${Number(p.value[1]).toLocaleString()}</b>`)
-                    .join('<br>');
-                return `<div style="margin-bottom:4px;color:${THEME.label}">${date}</div>${rows}`;
-            },
-        }),
-        grid: { top: 50, right: 24, bottom: 80, left: 72 },
-        xAxis: darkAxis({
-            type: 'time',
-            name: 'Draw Date',
-            nameLocation: 'middle',
-            nameGap: 28,
-            nameTextStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-        }),
-        yAxis: darkAxis({
-            type: 'value',
-            name: 'Invitations',
-            nameLocation: 'middle',
-            nameGap: 56,
-            nameTextStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-        }),
-        dataZoom: [
-            { type: 'inside', startValue: cutoffStr },
-            {
-                type: 'slider',
-                height: 22,
-                bottom: 10,
-                startValue: cutoffStr,
-                handleStyle: { color: THEME.red, borderColor: THEME.red },
-                moveHandleStyle: { color: THEME.red },
-                selectedDataBackground: {
-                    lineStyle: { color: THEME.red },
-                    areaStyle: { color: hexToRgba(THEME.red, 0.12) },
-                },
-                dataBackground: {
-                    lineStyle: { color: THEME.axis },
-                    areaStyle: { color: hexToRgba(THEME.axis, 0.08) },
-                },
-                filledColor: hexToRgba(THEME.red, 0.12),
-                borderColor: THEME.grid,
-                backgroundColor: THEME.surface,
-                textStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 10 },
-                labelFormatter(val) { return new Date(val).toISOString().slice(0, 10); },
-            },
-        ],
-        series,
-    });
-}
-
-function drawScoreVsInvitations() {
-    const el = document.getElementById('score-vs-invitations');
-    if (!scatterChart) {
-        scatterChart = echarts.init(el);
-        window.addEventListener('resize', () => scatterChart.resize());
+        screen.setAttribute('aria-busy','false');
     }
 
-    const active = getActiveCategories();
-    const catMap = {};
-    const catOrder = [];
-    originalData.rounds.filter(r => active.includes(r.drawName)).forEach(r => {
-        if (!catMap[r.drawName]) {
-            catMap[r.drawName] = [];
-            catOrder.push(r.drawName);
-        }
-        catMap[r.drawName].push([
-            parseInt(r.drawCRS),
-            parseInt((r.drawSize || '0').replace(/,/g, '')),
-            r.drawDate,
-        ]);
-    });
-
-    const series = catOrder.map((name, i) => ({
-        name,
-        type: 'scatter',
-        data: catMap[name],
-        symbolSize: 9,
-        color: COLORWAY[i % COLORWAY.length],
-        emphasis: {
-            focus: 'series',
-            itemStyle: { shadowBlur: 10, shadowColor: hexToRgba(COLORWAY[i % COLORWAY.length], 0.5) },
-        },
-    }));
-
-    scatterChart.setOption({
-        backgroundColor: THEME.bg,
-        color: COLORWAY,
-        legend: {
-            top: 8,
-            right: 12,
-            textStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-            inactiveColor: THEME.axis,
-        },
-        tooltip: darkTooltip({
-            formatter(params) {
-                const [crs, inv, date] = params.value;
-                return [
-                    `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${params.color};margin-right:6px"></span><b>${params.seriesName}</b>`,
-                    `<span style="color:${THEME.label}">${date}</span>`,
-                    `CRS cutoff: <b>${crs}</b>`,
-                    `Invitations: <b>${Number(inv).toLocaleString()}</b>`,
-                ].join('<br>');
-            },
-        }),
-        grid: { top: 50, right: 24, bottom: 60, left: 72 },
-        xAxis: darkAxis({
-            type: 'value',
-            name: 'CRS Cutoff Score',
-            nameLocation: 'middle',
-            nameGap: 32,
-            nameTextStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-            scale: true,
-        }),
-        yAxis: darkAxis({
-            type: 'value',
-            name: 'Invitations',
-            nameLocation: 'middle',
-            nameGap: 56,
-            nameTextStyle: { color: THEME.label, fontFamily: THEME.font, fontSize: 11 },
-        }),
-        series,
-    });
-}
-
-function toggleFilterPanel() {
-    const panel  = document.getElementById('filter-panel');
-    const toggle = document.getElementById('filter-toggle');
-    const isOpen = panel.classList.toggle('open');
-    toggle.classList.toggle('open', isOpen);
-}
-
-function closeFilterPanel() {
-    document.getElementById('filter-panel').classList.remove('open');
-    document.getElementById('filter-toggle').classList.remove('open');
-}
-
-function updateFilterSummary() {
-    const el = document.getElementById('filter-summary');
-    if (!el) return;
-    const active = categories.filter(c => c.selected.peek()).map(c => c.name);
-    if (active.length === 0 || active.length === categories.length) {
-        el.textContent = 'All';
-    } else if (active.length === 1) {
-        el.textContent = active[0];
-    } else {
-        el.textContent = `${active.length} selected`;
+    function openDialog(title, content) {
+        editor.innerHTML = `<div class="editor-head"><h2 id="editor-title">${title}</h2>
+            <button class="control icon-btn" aria-label="Close" data-close>${icon('<path d="m6 6 12 12M18 6 6 18"/>')}</button>
+            </div>${content}`;
+        editor.querySelector('[data-close]').onclick = () => editor.close();
+        editor.showModal();
     }
-}
 
-document.addEventListener('click', e => {
-    const bar = document.getElementById('filter-bar');
-    if (bar && !bar.contains(e.target)) closeFilterPanel();
-});
-
-function getActiveCategories() {
-    const active = categories.filter(c => c.selected.peek()).map(c => c.name);
-    return active.length > 0 ? active : categories.map(c => c.name);
-}
-
-function updateLatestDraw() {
-    if (!lastRoundVM) return;
-    const active = getActiveCategories();
-    const latest = originalData.rounds.find(r => active.includes(r.drawName));
-    if (!latest) return;
-    const elapsed = Math.floor((new Date() - new Date(latest.drawDate)) / 86400000);
-    lastRoundVM.drawNumber(latest.drawNumber);
-    lastRoundVM.drawDate(latest.drawDate);
-    lastRoundVM.elapsedTime(elapsed);
-    lastRoundVM.category(latest.drawName);
-    lastRoundVM.crsScore(latest.drawCRS);
-    lastRoundVM.invitations(latest.drawSize);
-    drawLastScoreContribution(latest);
-}
-
-function drawAllCharts() {
-    updateFilterSummary();
-    drawCRSScoreHistory();
-    drawInvitationsHistory();
-    drawScoreVsInvitations();
-    drawScoreDistributionsHeatmap();
-    updateLatestDraw();
-}
-
-function resetInvitationsZoom() {
-    if (invitationsChart) invitationsChart.dispatchAction({ type: 'restore' });
-}
-
-function resetScatterView() {
-    if (scatterChart) scatterChart.dispatchAction({ type: 'restore' });
-}
-
-function resetHistoryZoom() {
-    if (!historyChart || !historyDefaultRange.start) return;
-    historyChart.setOption({
-        dataZoom: [
-            { startValue: historyDefaultRange.start, endValue: historyDefaultRange.end },
-            { startValue: historyDefaultRange.start, endValue: historyDefaultRange.end },
-        ],
-    });
-}
-
-// ── VIEW MODELS ────────────────────────────────────────────────────────────────
-
-class LastRoundViewModel {
-    constructor(lastRound) {
-        const drawDate = new Date(lastRound.drawDate);
-        const today = new Date();
-        const elapsedTime = Math.floor((today - drawDate) / (1000 * 60 * 60 * 24));
-
-        this.drawNumber  = ko.observable(lastRound.drawNumber);
-        this.drawDate    = ko.observable(lastRound.drawDate);
-        this.elapsedTime = ko.observable(elapsedTime);
-        this.category    = ko.observable(lastRound.drawName);
-        this.crsScore    = ko.observable(lastRound.drawCRS);
-        this.invitations = ko.observable(lastRound.drawSize);
+    function update(kind,value) {
+        if (kind === 'score') score = value;
+        else selected = value;
+        save(kind,value);
+        editor.close();
+        render();
+        $(`[data-edit="${kind}"]`).focus({preventScroll:true});
     }
-}
 
-class Category {
-    constructor(category) {
-        var self = this;
-        self.name = category;
-        self.selected = ko.observable();
+    function editScore() {
+        openDialog('My CRS score', `<form id="score-form">
+            <label for="my-score">Comprehensive Ranking System score (0–1200)</label>
+            <input autofocus id="my-score" type="number" inputmode="numeric" min="0" max="1200" step="1" required value="${score??''}">
+            <p>Compare your score with past cutoffs and the candidate pool. Your score stays in this browser and is excluded from shared links.</p>
+            <div class="editor-actions">${score!==null?'<button type="button" id="clear-score">Remove score</button>':''}
+            <button class="control primary">Save score</button></div></form>`);
+        $('#score-form').onsubmit = e => {
+            e.preventDefault();
+            update('score',$('#my-score').valueAsNumber);
+        };
+        if ($('#clear-score')) $('#clear-score').onclick = () => update('score',null);
+    }
 
-        self.selected.subscribe(function (newValue) {
-            if (suppressCategoryUpdate) return;
-            categories.forEach(cat => {
-                if (cat.name === self.name || self.name.includes(cat.name)) {
-                    cat.selected(newValue);
-                }
+    function editCategories() {
+        openDialog('Track categories', `<form id="category-form">
+            <p>Choose one or more categories to compare. Cutoffs are from each category’s latest draw.</p>
+            <input autofocus type="search" placeholder="Find a category" aria-label="Find a category" id="find">
+            <div id="choices">${categories.map((name,i) => `<label>
+                <input type="checkbox" value="${i}" ${selected.includes(name)?'checked':''}>
+                <span>${escape(name)}</span><b>${rows.find(r=>r.category===name).score}</b></label>`).join('')}
+                <p hidden id="no-results">No matching categories</p></div>
+            <div class="editor-actions"><button type="button" id="clear-selection">Clear all</button>
+            <button class="control primary" id="apply"></button></div></form>`);
+        const boxes = [...editor.querySelectorAll('[type=checkbox]')];
+        const checked = () => boxes.filter(b => b.checked).map(b => categories[b.value]);
+        const count = () => {
+            const n = checked().length;
+            $('#apply').disabled = !n;
+            $('#apply').textContent = n ? 'Apply (' + n + ')' : 'Select a category';
+        };
+        $('#find').oninput = e => {
+            const term = e.target.value.toLowerCase().trim();
+            boxes.forEach(b => {
+                const name = categories[b.value].toLowerCase();
+                const initials = name.split(' ').map(part => part[0]).join('');
+                b.parentElement.hidden = !name.includes(term) && initials !== term;
             });
-            drawAllCharts();
-        });
+            $('#no-results').hidden = boxes.some(b => !b.parentElement.hidden);
+        };
+        $('#category-form').onchange = count;
+        $('#clear-selection').onclick = () => { boxes.forEach(b => b.checked = false); count(); };
+        $('#category-form').onsubmit = e => { e.preventDefault(); if (checked().length) update('categories',checked()); };
+        count();
     }
-}
 
-start();
+    async function share() {
+        const link = new URL(location.href);
+        link.search = '';
+        link.hash = page();
+        selected.forEach(name => link.searchParams.append('category',name));
+        link.searchParams.set('range',range);
+        if ($('#charts')) window.addChartParams(link.searchParams);
+        if (page() === 'history') {
+            for (const [key,value] of historyParams) if (key.startsWith('h_')) link.searchParams.set(key,value);
+        }
+        try {
+            if (link.protocol === 'file:') throw Error('Local file');
+            await navigator.clipboard.writeText(link.href);
+            toast('Filter link copied. Your personal CRS score is excluded.');
+        } catch {
+            openDialog('Share filters',`<label for="link">Copy this link without your personal CRS score</label>
+                <input id="link" readonly value="${escape(link.href)}">
+                ${link.protocol==='file:'?'<p>This local link only works on this device.</p>':''}`);
+            $('#link').select();
+        }
+    }
+
+    async function request(path) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 12000);
+        try {
+            const response = await fetch(path,{signal:controller.signal,cache:'no-cache'});
+            if (!response.ok) throw Error('HTTP '+response.status);
+            const raw = await response.json();
+            const normalized = DrawData.normalize(raw);
+            if (path === url) save('cache',raw);
+            return normalized;
+        } finally { clearTimeout(timeout); }
+    }
+
+    async function load() {
+        $('#notice').textContent = '';
+        screen.setAttribute('aria-busy','true');
+        screen.innerHTML = '<div class="loading" role="status">Loading IRCC draws…</div>';
+        $('#share').disabled = true;
+        let fallback;
+        try { rows = await request(url); }
+        catch {
+            try {
+                rows = DrawData.normalize(read('cache'));
+                fallback = 'Last saved IRCC data';
+            } catch {
+                try {
+                    rows = await request('assets/sample_data.json');
+                    fallback = 'Historical sample';
+                } catch { rows = []; }
+            }
+        }
+        if (!rows.length) {
+            screen.innerHTML = '<section class="panel failure" role="alert"><h1>Draws unavailable</h1><p>Couldn’t load IRCC or a saved copy. Check your connection and try again.</p><button class="control primary" data-retry>Retry</button></section>';
+            screen.setAttribute('aria-busy','false');
+            return;
+        }
+        asOf = fallback === 'Historical sample' ? rows[0].date : new Date().toLocaleDateString('sv-SE',{timeZone:'America/Toronto'});
+        categories = [...new Set(rows.map(r => r.category))];
+        const wanted = selected.length ? selected : params.has('category') ? params.getAll('category') : read('categories');
+        selected = DrawData.selection(categories,wanted);
+        if (fallback) {
+            $('#notice').innerHTML = `<div>IRCC unavailable. ${fallback} through ${date(rows[0].date)}. <button data-retry>Retry</button></div>`;
+        }
+        $('#source-date').textContent = ' · Draws through ' + date(rows[0].date);
+        $('#share').disabled = false;
+        render();
+    }
+
+    $('#theme').onclick = () => { dark = !dark; theme(); save('dark',dark); render(); };
+    $('#share').onclick = share;
+    $('#content').addEventListener('click',e => {
+        const button = e.target.closest('button');
+        if (!button) return;
+        if (button.dataset.edit === 'score') editScore();
+        if (button.dataset.edit === 'categories') editCategories();
+        if (button.hasAttribute('data-retry')) load();
+    });
+    $('.skip').onclick = e => {
+        e.preventDefault();
+        $('#content').focus();
+    };
+    addEventListener('hashchange',() => {
+        render();
+        window.scrollTo(0,0);
+        $('#content').focus({preventScroll:true});
+    });
+    theme();
+    load();
+})();

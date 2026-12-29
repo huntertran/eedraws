@@ -6,12 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Express Entry Draws</title>
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Caveat:wght@600&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;600&display=swap" rel="stylesheet">
-
     <link rel="icon" href="./assets/images/favicon.png">
     <link rel="stylesheet" href="main.css">
+    <link rel="stylesheet" href="charts.css">
+    <link rel="stylesheet" href="analytics.css">
+    <link rel="stylesheet" href="history.css">
 
     <meta property="og:title" content="Express Entry Draws">
     <meta property="og:description" content="Stay updated with the latest Express Entry draws and scores.">
@@ -31,145 +30,46 @@
 </head>
 
 <body>
-
-    <div id="loading-overlay">
-        <div class="loading-inner">
-            <div class="loading-score">EE</div>
-            <div class="loading-text">Fetching IRCC data&hellip;</div>
-        </div>
-    </div>
-
+    <a class="skip" href="#content">Skip to dashboard</a>
     <header class="site-header">
-        <div class="header-accent"></div>
-        <div class="header-content">
-            <div class="site-logo">
-                <span class="logo-mark">EE</span>
-                <span class="logo-text">Express Entry Draws</span>
+        <div class="wrap topbar">
+            <a class="brand" href="#overview">
+                <svg viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" d="M50 1 59 22 70 16 65 48 80 32 83 40 98 37 92 55 100 59 75 79 78 87 53 83 53 100 47 100 47 83 22 87 25 79 0 59 8 55 2 37 17 40 20 32 35 48 30 16 41 22Z"/></svg>
+                Express Entry Draws
+            </a>
+            <nav aria-label="Dashboard">
+                <a href="#overview">Overview</a>
+                <a href="#compare">Compare</a>
+                <a href="#pool">Candidate pool</a>
+                <a href="#history">Draw history</a>
+            </nav>
+            <div class="actions">
+                <button class="control icon-btn" id="theme" aria-label="Use dark mode"></button>
+                <button class="control" id="share" aria-label="Share filters" title="Share filters without your CRS score" disabled>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m9 11 6-4M9 13l6 4"/></svg>
+                    <span>Share</span>
+                </button>
             </div>
-            <div class="header-meta">Live data &middot; Canada.ca / IRCC</div>
         </div>
     </header>
-
-    <main class="site-main">
-
-        <!-- Latest Draw -->
-        <section class="section" id="latest-draw-container">
-            <div class="section-label">Latest Draw</div>
-            <div class="latest-draw-grid">
-                <div class="hero-block">
-                    <div class="hero-label">CRS Cutoff</div>
-                    <div class="hero-value" data-bind="text: crsScore"></div>
-                    <div class="hero-sub" data-bind="text: drawDate"></div>
-                </div>
-                <div class="detail-row">
-                    <div class="detail-item">
-                        <span class="detail-label">Draw #</span>
-                        <span class="detail-value" data-bind="text: drawNumber"></span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">Date</span>
-                        <span class="detail-value" data-bind="text: drawDate"></span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">Days Ago</span>
-                        <span class="detail-value" data-bind="text: elapsedTime"></span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">Category</span>
-                        <span class="detail-value" data-bind="text: category"></span>
-                    </div>
-                    <div class="detail-item">
-                        <span class="detail-label">Invitations</span>
-                        <span class="detail-value" data-bind="text: invitations"></span>
-                    </div>
-                </div>
-                <div id="score-distribution"></div>
-            </div>
-        </section>
-
-        <!-- Global Category Filter -->
-        <div class="filter-bar" id="filter-bar">
-            <span class="filter-bar-label">Category</span>
-            <div class="filter-toggle-wrap">
-                <button class="filter-toggle" id="filter-toggle" onclick="toggleFilterPanel()">
-                    <span id="filter-summary">Loading&hellip;</span>
-                    <span class="filter-chevron"></span>
-                </button>
-                <div class="filter-callout" id="filter-callout">
-                    <svg class="callout-arrow" viewBox="0 0 28 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M 18 46 C 14 34 8 22 10 4" stroke="#E03028" stroke-width="2.5" stroke-linecap="round"/>
-                        <path d="M 10 4 L 4 13" stroke="#E03028" stroke-width="2.5" stroke-linecap="round"/>
-                        <path d="M 10 4 L 18 11" stroke="#E03028" stroke-width="2.5" stroke-linecap="round"/>
-                    </svg>
-                    <span class="callout-text">Change category here</span>
-                </div>
-            </div>
-            <div class="filter-panel" id="filter-panel">
-                <p class="filter-hint">Filter all charts by draw category</p>
-                <div class="category-filters" id="category-select-container" data-bind="foreach: categories">
-                    <label class="category-filter">
-                        <input type="checkbox" data-bind="checked: selected, value: name" title="Category">
-                        <span data-bind="text: name"></span>
-                    </label>
-                </div>
-            </div>
-        </div>
-
-        <!-- CRS Score History -->
-        <section class="section">
-            <div class="section-header">
-                <div class="section-label">CRS Score History</div>
-            </div>
-            <div class="chart-toolbar">
-                <button class="reset-btn" onclick="resetHistoryZoom()" title="Reset to default range">Reset View</button>
-            </div>
-            <div id="ee-draws"></div>
-        </section>
-
-        <div class="charts-row">
-            <!-- Invitations per Draw -->
-            <section class="section">
-                <div class="section-header">
-                    <div class="section-label">Invitations per Draw</div>
-                </div>
-                <div class="chart-toolbar">
-                    <button class="reset-btn" onclick="resetInvitationsZoom()" title="Reset to default range">Reset View</button>
-                </div>
-                <div id="invitations-history"></div>
-            </section>
-
-            <!-- CRS Score vs Invitations -->
-            <section class="section">
-                <div class="section-header">
-                    <div class="section-label">CRS Score vs Invitations</div>
-                </div>
-                <div class="chart-toolbar">
-                    <button class="reset-btn" onclick="resetScatterView()" title="Reset to default view">Reset View</button>
-                </div>
-                <div id="score-vs-invitations"></div>
-            </section>
-        </div>
-
-        <!-- Score Distribution Heatmap -->
-        <section class="section">
-            <div class="section-header">
-                <div class="section-label">Score Distribution Heatmap</div>
-            </div>
-            <p class="data-note">Data before Jan 19, 2022 was not available</p>
-            <div id="score-distributions-heatmap"></div>
-        </section>
-
+    <main class="wrap" id="content" tabindex="-1">
+        <div id="notice" role="status"></div>
+        <div id="screen" aria-busy="true"></div>
     </main>
-
-    <footer class="site-footer">
-        <span>Data sourced from <a href="https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions/residents/express-entry.html" target="_blank" rel="noopener">IRCC Canada.ca</a></span>
-        <span class="footer-sep">&middot;</span>
+    <footer class="wrap site-footer">
+        <div>
+            <a href="https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions/residents/express-entry.html" target="_blank" rel="noopener">Data from IRCC ↗</a>
+            <span id="source-date"></span>
+        </div>
         <span>Built by Hunter Tran</span>
+        <p>Past cutoffs don’t establish eligibility or guarantee an invitation. Categories with the same name are grouped across versions.</p>
     </footer>
-
-    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
-    <script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/knockout/3.5.1/knockout-latest.js"></script>
+    <dialog id="editor" aria-labelledby="editor-title"></dialog>
+    <div role="status" id="toast"></div>
+    <script src="data.js"></script>
+    <script src="charts.js"></script>
+    <script src="analytics.js"></script>
+    <script src="history.js"></script>
     <script src="main.js"></script>
 </body>
-
 </html>

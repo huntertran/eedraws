@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Express Entry Draws · Design options</title>
+<style>
+*{box-sizing:border-box}
+html{scroll-padding-top:64px}
+body,h1,h2,p{margin:0}
+body{font:15px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+button,select{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--accent)}
+:focus-visible{outline:3px solid #e78b39;outline-offset:3px}
+.row,.brand,.source,.nav,.switch,.split,.range,.side button,.tag{display:flex;align-items:center;gap:10px}
+.split{justify-content:space-between}
+.switch{position:sticky;top:0;z-index:5;justify-content:center;background:#24252b;padding:8px;color:#c1c2ca;font-size:13px;gap:6px}
+.switch span{margin:0 16px;font-size:12px}
+.switch button{padding:6px 15px;border-radius:6px;font-weight:600}
+.switch button[aria-pressed=true]{background:white;color:#22232a}
+.switch button:hover:not([aria-pressed=true]){background:#393b43;color:white}
+#app{background:var(--bg);color:var(--ink);min-height:100vh;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+.A{--bg:#f5f8fc;--paper:#fff;--ink:#122947;--sub:#526682;--line:#dce5ef;--accent:#175ed3;--soft:#eaf2ff;--other:#778bad;--track:#edf2f9;--radius:16px}
+.wrap{width:90%;max-width:1184px;margin:auto}
+header{background:var(--paper);border-bottom:1px solid var(--line)}
+.mast{height:76px}
+.brand{font-size:21px;font-weight:740;letter-spacing:-.8px}
+.leaf{width:32px;fill:var(--accent)}
+.nav{gap:30px;font-size:14px;color:var(--sub);font-weight:550}
+.source{font-size:14px;gap:6px;font-weight:550}
+.source svg{width:16px}
+.A .source{border:1px solid var(--line);padding:8px 14px;border-radius:9px}
+.A .nav a:first-child{color:var(--accent)}
+main{padding:28px 0 40px}
+.hero{position:relative;isolation:isolate;padding:34px 40px;background:#e6f1ff;border-radius:20px;overflow:hidden}
+.landscape{position:absolute;z-index:-1;right:0;bottom:0;height:100%;width:67%;mask-image:linear-gradient(to right,transparent,#000 45%)}
+.tag{color:var(--accent);font-weight:700;font-size:12px;letter-spacing:1.3px;text-transform:uppercase}
+.tag i{display:block;background:currentColor;height:7px;width:7px;border-radius:50%}
+.date{font-size:14px;color:var(--sub)}
+.hero .date{padding-left:13px;border-left:1px solid #afc6dd;margin-left:4px}
+h1{font-size:clamp(29px,3vw,42px);line-height:1.1;letter-spacing:-1.55px;margin:18px 0 28px}
+.stats{display:flex;gap:36px}
+.stat+.stat{border-left:1px solid #bed2ea;padding-left:36px}
+.label{font-size:14px;font-weight:550;color:var(--sub)}
+.value{display:flex;align-items:center;gap:14px;line-height:1.12;margin-top:5px}
+.value strong{font-size:54px;letter-spacing:-2.8px;font-weight:650}
+.A .stat:first-child strong{color:var(--accent)}
+.delta{font-size:13px;font-weight:600;white-space:nowrap}
+.A .delta{background:#ffffffa8;border-radius:6px;padding:5px 7px;color:#314e70}
+.note{font-size:13px;color:var(--sub);margin-top:8px}
+.grid{display:grid;grid-template-columns:minmax(0,1.58fr) minmax(350px,1fr);gap:22px;margin:22px 0}
+.panel{border:1px solid var(--line);background:var(--paper);padding:24px 26px;border-radius:var(--radius);min-width:0}
+h2{font-size:21px;letter-spacing:-.65px;line-height:1.3}
+.range{gap:2px;padding:3px;border-radius:8px;background:var(--bg);color:var(--sub);font-size:12px;font-weight:600}
+.range button{padding:5px 10px;border-radius:6px}
+.range button[aria-pressed=true]{background:var(--paper);color:var(--accent);box-shadow:0 1px 4px #10162d20}
+select{font-size:14px;max-width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 30px 8px 12px;background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' stroke='%23798491' stroke-width='1.7' fill='none'/%3E%3C/svg%3E") no-repeat right 10px center/14px;appearance:none}
+.chart{height:224px;margin-top:16px;position:relative}
+.chart svg{overflow:hidden;display:block;width:100%;height:100%}
+.chart text{fill:var(--sub);font-size:12px}
+.chart .end{fill:var(--paper);font-weight:bold}
+.plot-target{cursor:crosshair}
+.plot-target:hover line,.plot-target:focus line{opacity:.6}
+.tip{position:absolute;top:0;pointer-events:none;padding:9px 12px;background:var(--ink);color:var(--bg);font-size:13px;border-radius:6px;box-shadow:0 4px 14px #0002}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--sub);margin:10px 0 0}
+.legend span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);margin-right:7px}
+.legend .inv:before{background:var(--other);border-radius:2px}
+.pool-total{margin:12px 0 16px;font-size:14px;color:var(--sub)}
+.pool-total strong{font-size:25px;letter-spacing:-.9px;color:var(--ink);margin-right:4px}
+.band{display:grid;grid-template-columns:66px 1fr 56px;gap:12px;align-items:center;font-size:13px;color:var(--sub);margin-top:13px;font-variant-numeric:tabular-nums}
+.band b{text-align:right;color:var(--ink);font-weight:550}
+.track{background:var(--track);height:11px;border-radius:3px}
+.track i{display:block;height:100%;background:var(--accent);border-radius:inherit;min-width:2px}
+.small{font-size:13px;color:var(--sub)}
+table{border-collapse:collapse;width:100%;text-align:left;margin-top:16px;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:13px 10px;border-bottom:1px solid var(--line)}
+td:first-child,th:first-child{padding-left:0;color:var(--sub)}
+td:last-child,th:last-child{padding-right:0}
+td:nth-last-child(-n+2),th:nth-last-child(-n+2){text-align:right}
+td:last-child{font-weight:650}
+th{font-size:12px;color:var(--sub);font-weight:550}
+.more{color:var(--accent);font-weight:600;font-size:14px;padding:4px}
+.more:hover{text-decoration:underline}
+footer{border-top:1px solid var(--line);padding:22px 0;font-size:13px;color:var(--sub)}
+.B{--bg:#0c1016;--paper:#141a22;--ink:#f0f4fa;--sub:#9baabe;--line:#28323e;--accent:#5be2c0;--other:#a49aff;--track:#252f3b;--soft:#16322f;--radius:10px;color-scheme:dark}
+.B .wrap{max-width:1410px;width:95%}
+.B .mast{height:64px}
+.B .leaf{width:26px}
+.B .brand{font-size:18px;letter-spacing:-.5px}
+.B .source{font-size:13px;color:var(--sub)}
+.B .nav{margin-right:auto;margin-left:4vw;font-size:13px}
+.B .nav a:first-child{color:var(--accent)}
+.console{display:grid;grid-template-columns:220px minmax(0,1fr);gap:30px}
+.side{border-right:1px solid var(--line);padding:30px 18px 0 0}
+.B .tag,.side h2,.B th{font:12px var(--mono);letter-spacing:1px;text-transform:uppercase}
+.side h2{color:var(--sub);margin:6px 12px 18px}
+.side button{width:100%;padding:11px 12px;font-size:14px;color:var(--sub);border-radius:7px;margin:3px 0;text-align:left}
+.side button span{margin-left:auto;font:13px var(--mono)}
+.side button:hover{background:var(--paper);color:var(--ink)}
+.side button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+.side button:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.B h1{font-size:29px;margin:9px 0 0;letter-spacing:-1px}
+.B .date{font-family:var(--mono);font-size:13px}
+.B .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:22px 0 16px}
+.B .stat,.B .panel{padding:18px 21px;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius)}
+.B .stat{position:relative;overflow:hidden}
+.B .value strong{font-size:34px;font-weight:550;letter-spacing:-1.2px;font-variant-numeric:tabular-nums}
+.B .delta{font:12px var(--mono);color:var(--sub);margin-top:7px}
+.B .delta b{font-weight:500;color:var(--accent)}
+.B .stat:nth-child(2) b{color:var(--other)}
+.spark{position:absolute;right:16px;top:37%;width:31%;height:34px}
+.B h2:not(.side h2){font-size:18px;letter-spacing:-.35px}
+.B .chart{height:235px;margin-top:12px;font-family:var(--mono)}
+.B .range button[aria-pressed=true]{background:var(--soft)}
+.B .grid{margin-top:16px;gap:16px;grid-template-columns:minmax(0,1.65fr) minmax(305px,1fr)}
+.B td,.B th{padding:12px 5px;font-size:13px}
+.B th{font-size:10px;letter-spacing:.6px}
+.B td:nth-last-child(-n+2){font-family:var(--mono)}
+.B td:last-child{color:var(--accent)}
+.B .track i{background:var(--other)}
+.B select{display:none}
+.C{--bg:#fbf8f0;--paper:#fbf8f0;--ink:#241f1a;--sub:#6b6057;--line:#d7cfc0;--accent:#c53422;--track:#eae4d7;--radius:0;--serif:Georgia,"Times New Roman",serif}
+.C header{border:0}
+.C .mast{height:104px;display:grid;grid-template-columns:1fr auto 1fr;border-bottom:4px double var(--ink)}
+.C .brand{font-family:var(--serif);letter-spacing:-2.1px;font-size:42px}
+.C .leaf{width:38px}
+.C .source{justify-self:end}
+.C .source,.C .date,.C .tag,.C th,.C .label{font:12px var(--mono);text-transform:uppercase;letter-spacing:1px}
+.C main{padding:0}
+.C .grid{grid-template-columns:minmax(0,1.55fr) minmax(340px,1fr);gap:0;margin:0;border-bottom:1px solid var(--ink);padding:32px 0}
+.C .lead{grid-template-columns:1fr 1fr}
+.C .panel{padding:0;border:0}
+.C .grid>:first-child{padding-right:36px}
+.C .grid>:nth-child(2){padding-left:36px;border-left:1px solid var(--line)}
+.C h1,.C h2,.C .pool-total strong{font-family:var(--serif);font-weight:500}
+.C h1{font-size:clamp(40px,4.5vw,65px);letter-spacing:-2.2px;margin:17px 0 22px;line-height:.98}
+.C h2{font-size:29px;letter-spacing:-1px}
+.C .stats{gap:30px}
+.C .stat+.stat{padding-left:30px;border-color:var(--line)}
+.C .value strong{font:normal 68px/.95 var(--serif);letter-spacing:-3.6px}
+.C .stat:first-child strong,.C td:last-child{color:var(--accent)}
+.C p{font:18px/1.4 var(--serif);margin-top:20px;max-width:48ch}
+.C .chart{height:222px;font-family:var(--mono)}
+.C .range button{border-radius:0;font-family:var(--mono)}
+.C .range button[aria-pressed=true]{background:var(--ink);color:var(--bg);box-shadow:none}
+.C td{font:16px var(--serif)}
+.C th{font-size:11px;border-color:var(--ink)}
+.C td:last-child{font-weight:bold}
+.C .track{border-radius:0}
+.C .track i{background:var(--ink)}
+.C .band.peak i{background:var(--accent)}
+.C select{border-radius:0}
+.C footer{border:none}
+@media(max-width:1100px){
+.wrap{width:93%}.console{grid-template-columns:180px minmax(0,1fr);gap:20px}.side{padding-right:10px}.B .grid{grid-template-columns:1fr}.B .stat{padding:15px}.B .spark{width:25%;right:10px}.B .stat:last-child .spark{display:none}.B .stats{gap:10px}.B .delta{font-size:11px}
+.C .grid>:first-child{padding-right:22px}.C .grid>:nth-child(2){padding-left:22px}.panel{padding:21px}.C .brand{font-size:35px}.A .hero{padding:30px}.nav{gap:17px}
+}
+@media(max-width:920px){
+.nav,.side,.switch span{display:none}.console{display:block}.B select{display:block}.B .top{flex-wrap:wrap}.B .top .date{display:block}.B .top>div{width:auto}.B .top h1{display:none}
+.grid,.C .grid,.C .lead{grid-template-columns:1fr}.C .grid{padding:0;border:none}.C .grid>:nth-child(n){border:0;border-bottom:1px solid var(--ink);padding:26px 0}
+.C .mast{display:flex;height:85px}.C .source{display:none}.C h1{font-size:50px}.A .landscape{width:63%;mask-image:linear-gradient(to right,transparent,#000 80%)}
+.B .wrap{width:93%}.B .top h1{font-size:24px}.B .top select{width:100%;font-size:17px}
+}
+@media(max-width:650px){
+.switch{gap:3px}.switch button{font-size:12px;padding:7px 10px}.mast,.B .mast{height:62px}.source,.B .source{font-size:12px}.brand,.B .brand{font-size:17px;gap:6px}.leaf{width:24px}
+.A .source{border:0;padding:0}.wrap,.B .wrap{width:92%}main{padding:16px 0}.A .hero{padding:22px 19px 134px;border-radius:14px}.A .landscape{width:100%;height:135px;mask-image:linear-gradient(transparent,#000 28%)}
+.A main>.split{flex-wrap:wrap}.A select,.C select{width:100%}.hero .row{gap:6px}.tag,.C .tag{font-size:10px;letter-spacing:1px;gap:6px}.date,.C .date{font-size:12px}.hero .date{padding-left:8px}
+h1{font-size:30px;margin:16px 0 22px;max-width:18ch;letter-spacing:-1px}
+.stats,.C .stats{gap:18px}.stat+.stat,.C .stat+.stat{padding-left:18px}.label{font-size:13px}.value{gap:6px;flex-wrap:wrap}.value strong{font-size:35px;letter-spacing:-1.6px}.A .delta{font-size:11px;padding:4px}
+.grid,.B .grid{gap:14px;margin:14px 0}.panel,.B .panel{padding:17px 15px}.chart,.B .chart{height:195px}.chart text{font-size:10px}
+.range button{padding:6px 8px}.range{font-size:11px}.panel .split{flex-wrap:wrap}h2,.B h2:not(.side h2){font-size:18px}
+td,th,.B td,.B th,.C td,.C th{font-size:12px;padding:11px 4px;letter-spacing:0}th,.C th,.B th{font-size:10px}
+td:first-child,th:first-child{display:none}td:nth-child(2){white-space:nowrap}td:nth-child(3){overflow-wrap:anywhere}
+.C .mast{flex-direction:column-reverse;justify-content:center;height:100px;gap:5px}.C .brand{font-size:clamp(26px,7.5vw,35px);letter-spacing:-1.3px}.C .leaf{width:30px}.C .value strong{font-size:54px}.C h1{font-size:42px}.C h2{font-size:25px}.C .label{font-size:11px}.C p{font-size:17px}.C .grid{gap:0}
+.B .top select{max-width:100%}.B .top h1{display:none}.B .top .date{display:block}.B .top>div{display:flex;width:auto;align-items:center;justify-content:space-between}.B .top select{width:100%;font-size:18px;font-weight:600;padding:9px 12px}.B .stats{grid-template-columns:1fr 1fr;margin:14px 0}.B .stat{padding:12px}.B .value strong{font-size:28px}.B .stat:last-child{grid-column:1/-1}.B .stat:last-child .spark{display:block;width:36%}.B .spark{display:none}.B .delta{font-size:10px}.B .legend{font-size:11px}.B .tag{font-size:11px}
+footer.split{flex-wrap:wrap;gap:5px;font-size:12px}
+}
+@media(max-width:435px){.A .delta{display:none}.A .note{font-size:12px}.source,.B .source{font-size:11px}.brand,.B .brand{font-size:15px}.switch button{padding:7px 8px}}
+</style>
+</head>
+<body>
+<nav class="switch" aria-label="Design options">
+<span>Design preview</span>
+<button data-mode="A">A · Alpine</button>
+<button data-mode="B">B · Analyst</button>
+<button data-mode="C">C · Bulletin</button>
+<span>Sample data · July 2024</span>
+</nav>
+<div id="app"></div>
+<script>
+// Historical snapshot from assets/sample_data.json. Values are ordered newest first.
+// Each row contains number, date, category, CRS, invitations, pool date and seven score bands.
+const rows = [
+  ["305","2024-07-18","French language proficiency",400,1800,"July 17, 2024",[184,16968,60115,52635,54597,25669,5567],215735],
+  ["304","2024-07-17","Canadian Experience Class",515,6300,"July 17, 2024",[184,16968,60115,52635,54597,25669,5567],215735],
+  ["303","2024-07-16","Provincial Nominee Program",670,1391,"July 16, 2024",[1407,16800,60006,52500,54576,25621,5547],216457],
+  ["302","2024-07-08","French language proficiency",420,3200,"July 2, 2024",[940,16521,64761,54148,54902,25752,5523],222547],
+  ["301","2024-07-05","Healthcare occupations",445,3750,"July 2, 2024",[940,16521,64761,54148,54902,25752,5523],222547],
+  ["300","2024-07-04","Trade occupations",436,1800,"July 2, 2024",[940,16521,64761,54148,54902,25752,5523],222547],
+  ["299","2024-07-02","Provincial Nominee Program",739,920,"July 2, 2024",[940,16521,64761,54148,54902,25752,5523],222547],
+  ["298","2024-06-19","Provincial Nominee Program",663,1499,"May 30, 2024",[3002,14330,63451,54200,57086,27247,5624],224940],
+  ["297","2024-05-31","Canadian Experience Class",522,3000,"May 29, 2024",[2918,14211,63353,54078,57028,27210,5606],224404],
+  ["296","2024-05-30","Provincial Nominee Program",676,2985,"May 29, 2024",[2918,14211,63353,54078,57028,27210,5606],224404],
+  ["295","2024-04-24","French language proficiency",410,1400,"April 23, 2024",[1057,10625,60933,52475,56383,27740,5484],214697],
+  ["294","2024-04-23","General",529,2095,"April 23, 2024",[1057,10625,60933,52475,56383,27740,5484],214697],
+  ["293","2024-04-11","STEM occupations",491,4500,"April 9, 2024",[1093,12051,62073,51694,56015,27831,5410],216167],
+  ["292","2024-04-10","General",549,1280,"April 9, 2024",[1093,12051,62073,51694,56015,27831,5410],216167],
+  ["291","2024-03-26","French language proficiency",388,1500,"March 24, 2024",[987,10342,60488,50882,55586,28287,5390],211962],
+  ["290","2024-03-25","General",524,1980,"March 24, 2024",[987,10342,60488,50882,55586,28287,5390],211962],
+  ["289","2024-03-13","Transport occupations",430,975,"March 11, 2024",[987,10573,60108,50569,55099,28536,5348],211220],
+  ["288","2024-03-12","General",525,2850,"March 11, 2024",[987,10573,60108,50569,55099,28536,5348],211220],
+  ["287","2024-02-29","French language proficiency",336,2500,"February 27, 2024",[965,9567,59371,50695,56178,29305,5406],211487],
+  ["286","2024-02-28","General",534,1470,"February 27, 2024",[965,9567,59371,50695,56178,29305,5406],211487],
+  ["285","2024-02-16","Agriculture and agri-food occupations",437,150,"February 11, 2024",[587,9004,60043,51356,55850,29141,5292],211273],
+  ["284","2024-02-14","Healthcare occupations",422,3500,"February 11, 2024",[587,9004,60043,51356,55850,29141,5292],211273],
+  ["283","2024-02-13","General",535,1490,"February 11, 2024",[587,9004,60043,51356,55850,29141,5292],211273],
+  ["282","2024-02-01","French language proficiency",365,7000,"January 30, 2024",[534,7926,60120,54181,57855,29709,5401],215726],
+  ["281","2024-01-31","General",541,730,"January 30, 2024",[534,7926,60120,54181,57855,29709,5401],215726],
+  ["280","2024-01-23","General",543,1040,"January 22, 2024",[646,6915,59043,53905,57979,29690,5348],213526],
+  ["279","2024-01-10","General",546,1510,"January 9, 2024",[1298,6345,58298,53671,57703,29542,5300],212157],
+  ["278","2023-12-21","Agriculture and agri-food occupations",386,400,"December 17, 2023",[1011,4433,56223,53698,58033,29955,5285],208638],
+  ["277","2023-12-20","Transport occupations",435,670,"December 17, 2023",[1011,4433,56223,53698,58033,29955,5285],208638],
+  ["276","2023-12-19","Trade occupations",425,1000,"December 17, 2023",[1011,4433,56223,53698,58033,29955,5285],208638],
+  ["275","2023-12-18","General",542,1325,"December 17, 2023",[1011,4433,56223,53698,58033,29955,5285],208638],
+  ["274","2023-12-08","STEM occupations",481,5900,"December 5, 2023",[4525,5457,60014,53502,58457,30148,5267],217370],
+  ["273","2023-12-07","French language proficiency",470,1000,"December 5, 2023",[4525,5457,60014,53502,58457,30148,5267],217370],
+  ["272","2023-12-06","General",561,4750,"December 5, 2023",[4525,5457,60014,53502,58457,30148,5267],217370],
+  ["271","2023-10-26","Healthcare occupations",431,3600,"October 23, 2023",[1536,1307,60587,54565,60378,31189,5311],214873],
+  ["270","2023-10-25","French language proficiency",486,300,"October 23, 2023",[1536,1307,60587,54565,60378,31189,5311],214873],
+  ["269","2023-10-24","Provincial Nominee Program",776,1548,"October 23, 2023",[1536,1307,60587,54565,60378,31189,5311],214873],
+  ["268","2023-10-10","No Program Specified",500,3725,"October 10, 2023",[1210,2237,59674,54162,60078,30996,5235],213592],
+  ["267","2023-09-28","Agriculture and agri-food occupations",354,600,"September 26, 2023",[544,2923,58645,54225,60843,31532,5288],214000],
+  ["266","2023-09-27","French language proficiency",472,500,"September 26, 2023",[544,2923,58645,54225,60843,31532,5288],214000],
+  ["265","2023-09-26","No Program Specified",504,3000,"September 26, 2023",[544,2923,58645,54225,60843,31532,5288],214000],
+  ["264","2023-09-20","Transport occupations",435,1000,"September 19, 2023",[2637,3091,58838,54240,60575,31418,5236],216035],
+  ["263","2023-09-19","No Program Specified",531,3200,"September 19, 2023",[2637,3091,58838,54240,60575,31418,5236],216035],
+  ["262","2023-08-15","No Program Specified",496,4300,"August 15, 2023",[984,2172,55924,53709,61289,31980,5298],211356],
+  ["261","2023-08-03","Trade occupations",388,1500,"August 1, 2023",[1308,2019,55295,54173,61438,32077,5219],211529],
+  ["260","2023-08-02","French language proficiency",435,800,"August 1, 2023",[1308,2019,55295,54173,61438,32077,5219],211529],
+  ["259","2023-08-01","No Program Specified",517,2000,"August 1, 2023",[1308,2019,55295,54173,61438,32077,5219],211529],
+  ["258","2023-07-12","French language proficiency",375,3800,"July 11, 2023",[276,619,51689,55570,63039,32771,5299],209263],
+  ["257","2023-07-11","No Program Specified",505,800,"July 11, 2023",[276,619,51689,55570,63039,32771,5299],209263],
+  ["256","2023-07-07","French language proficiency",439,2300,"July 4, 2023",[353,726,54732,56673,63679,33051,5315],214529],
+  ["255","2023-07-06","Healthcare occupations",463,1500,"July 4, 2023",[353,726,54732,56673,63679,33051,5315],214529],
+  ["254","2023-07-05","STEM occupations",486,500,"July 4, 2023",[353,726,54732,56673,63679,33051,5315],214529],
+  ["253","2023-07-04","No Program Specified",511,700,"July 4, 2023",[353,726,54732,56673,63679,33051,5315],214529],
+  ["252","2023-06-28","Healthcare occupations",476,500,"June 28, 2023",[1254,1258,55991,57269,64936,33866,5429],220003],
+  ["251","2023-06-27","No Program Specified",486,4300,"June 27, 2023",[1254,1258,55991,57269,64936,33866,5429],220003],
+  ["250","2023-06-08","No Program Specified",486,4800,"June 8, 2023",[768,1092,56653,58274,65791,34208,5380],222166],
+  ["249","2023-05-24","No Program Specified",488,4800,"May 24, 2023",[642,1896,57405,59015,67331,35098,5455],226842],
+  ["248","2023-05-10","Provincial Nominee Program",691,589,"May 10, 2023",[535,992,55439,59827,67883,35242,5470],225388],
+  ["247","2023-04-26","No Program Specified",483,3500,"April 26, 2023",[604,884,55867,61108,69709,36432,5585],230189],
+  ["246","2023-04-12","No Program Specified",486,3500,"April 12, 2023",[501,1180,56092,61379,69975,36419,5573],231119],
+  ["245","2023-03-29","No Program Specified",481,7000,"March 29, 2023",[261,468,58698,61381,71304,37124,5711],234947],
+  ["244","2023-03-23","No Program Specified",484,7000,"March 22, 2023",[310,534,63666,61323,71424,37208,5681],240146],
+  ["243","2023-03-15","No Program Specified",490,7000,"March 15, 2023",[784,3216,65826,61240,71292,37113,5650],245121],
+  ["242","2023-03-01","Provincial Nominee Program",748,667,"March 1, 2023",[606,2129,65187,61086,71529,37131,5706],243374],
+  ["241","2023-02-15","Provincial Nominee Program",791,699,"February 15, 2023",[725,1415,64315,60559,70932,36722,5596],240264],
+  ["240","2023-02-02","Federal Skilled Worker",489,3300,"February 1, 2023",[937,1553,64382,59921,70484,36636,5502],239415],
+  ["239","2023-02-01","Provincial Nominee Program",733,893,"February 1, 2023",[937,1553,64382,59921,70484,36636,5502],239415],
+  ["238","2023-01-18","No Program Specified",490,5500,"January 18, 2023",[614,1918,65296,59491,70421,36754,5519],240013],
+  ["237","2023-01-11","No Program Specified",507,5500,"January 11, 2023",[2995,3897,64866,59277,70204,36547,5469],243255]
+];
+const app = document.querySelector('#app');
+const cats = [...new Set(rows.map(r=>r[2]))].filter(cat=>rows.filter(r=>r[2]===cat).length>1);
+const short = ['French language','Canadian Experience','Provincial Nominee','Healthcare','Trades','General','STEM','Transport','Agriculture','No program specified'];
+const names = Object.fromEntries(cats.map((cat,i)=>[cat,short[i]]));
+const format = n=>n.toLocaleString('en-CA');
+const date = (r,full=false)=>new Date(r[1]+'T00:00:00').toLocaleDateString('en-US',
+  {month:full?'long':'short',day:'numeric',year:full?'numeric':undefined});
+const poolBands = ['601–1200','501–600','451–500','401–450','351–400','301–350','0–300'];
+let mode = ['A','B','C'].includes(location.hash.slice(1))?location.hash.slice(1):'A';
+let category = cats[0], count = 0, expanded = false;
+const logo = '<div class="brand"><svg viewBox="0 0 100 100" class="leaf" aria-hidden="true"><path d="M50 1 59 22 70 16 65 48 80 32 83 40 98 37 92 55 100 59 75 79 78 87 53 83 53 100 47 100 47 83 22 87 25 79 0 59 8 55 2 37 17 40 20 32 35 48 30 16 41 22Z"/></svg>Express Entry Draws</div>';
+const source = '<a class="source" href="https://www.canada.ca/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions/residents/express-entry.html" target="_blank" rel="noopener">IRCC source <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 13 13 3M4 3h9v9"/></svg></a>';
+const select = ()=>`<select aria-label="Draw category">${cats.map((cat,i)=>`<option value="${i}" ${category===cat?'selected':''}>${cat}</option>`).join('')}</select>`;
+const group = ()=>rows.filter(r=>r[2]===category);
+function landscape(){
+  // Layered alpine ridges, lake reflections and a seeded tree line.
+  let seed=17;
+  const random=()=> (seed=seed*16807%2147483647)/2147483647;
+  function forest(start,end,base,slope,height,color,step){
+    let trees='';
+    for(let x=start;x<end;x+=step*(.5+random())){
+      const y=base+(x-start)*slope+Math.sin(x/31)*2, h=height*(.28+random());
+      trees+=`<use href="#fir" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(h/100).toFixed(2)})"/>`;
+    }
+    return `<g fill="${color}"><path d="M${start} ${base-4}l${end-start} ${(end-start)*slope} V300H${start}Z"/>${trees}</g>`;
+  }
+  return `<svg class="landscape" aria-hidden="true" viewBox="0 0 800 300" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#a4d3ff"/><stop offset=".6" stop-color="#fff5dd"/></linearGradient>
+    <linearGradient id="lake" x2=".3" y2="1"><stop stop-color="#e3f9ff"/><stop offset="1" stop-color="#5db4da"/></linearGradient>
+    <path id="fir" d="M0 -100 -7 -73 -4 -75 -11 -58 -6 -61 -14 -42 -8 -45 -19 -23 -11 -27 -22 -6 -3 -10 -3 4 3 4 3 -10 22 -6 12 -27 19 -23 8 -45 14 -42 6 -61 11 -58 4 -75 7 -73Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H800V300H0Z"/>
+  <circle cx="537" cy="99" r="54" fill="#fff9db"/>
+  <path fill="#fff" opacity=".56" d="M270 62h148l-25 -4 -34 -1 -4 -4h-41l-9 6Zm288 14h200l-49 -4 -32 -2 -10 -6 -44 1 -9 5 -24 1Z"/>
+  <path fill="#aacbf0" d="M0 187 201 81 281 138 354 101 410 133 493 84 529 105 566 86 690 151 800 127V245H0Z"/>
+  <path fill="#74a8de" d="M0 230 212 165 305 111 332 114 404 46 434 75 449 76 502 134 542 149 627 183 800 137V250H0Z"/>
+  <path fill="#ecf6ff" d="M303 113 332 114 404 46 434 75 449 76 502 134 459 107 443 89 435 94 413 72 423 104 400 83 365 123 370 103 342 129Z"/>
+  <path fill="#528acc" d="M404 46 386 97 350 153 339 127 301 164 171 202 284 139 303 113 332 114Z"/>
+  <path fill="#467fc0" d="M421 193 502 144 530 148 632 56 664 84 683 88 708 121 800 78V230H421Z"/>
+  <path fill="#ebf6ff" d="M530 148 632 56 664 84 683 88 708 121 676 104 662 110 634 81 640 110 620 92 578 141 592 111Z"/>
+  <path fill="#2864a5" d="M632 56 572 145 546 158 532 179 446 201 519 151Z"/>
+  <path fill="#326ead" d="M170 124 270 145 333 172 409 181 473 207 522 233H0Z"/>
+  <path fill="#27548e" d="M800 101 717 117 632 162 486 201 451 222H800Z"/>
+  <path fill="url(#lake)" d="M0 211H800V300H0Z"/>
+  <path fill="#85b7df" d="M221 211H465L333 245 219 245ZM509 211H800V260L615 249Z"/>
+  ${Array.from({length:45},()=>`<rect x="${230+random()*455}" y="${212+random()*86}" width="${random()*67}" height="1.4" rx="1" fill="#fff" opacity=".55"/>`).join('')}
+  ${forest(520,810,221,-.22,31,'#21558a',4).replace('V300H520Z','V226L520 221Z')}
+  ${forest(0,358,188,.13,47,'#3677ac',6).replace('V300H0Z','L0 275Z')}
+  ${forest(564,820,284,-.36,60,'#123e71',7)}
+  ${forest(650,820,300,-.29,124,'#0b2d56',12)}
+  ${forest(0,320,218,.25,76,'#225583',8)}
+  <path fill="none" stroke="#255282" stroke-width="2" stroke-linecap="round" d="M476 51q7-2 11 4 3-8 11-9M508 32q5-1 8 3 2-6 8-6M542 41q4-1 7 3 2-5 6-5"/>
+  </svg>`;
+}
+function spark(data,k,color){
+  const values=data.map(r=>r[k]).reverse(),min=Math.min(...values),max=Math.max(...values);
+  const points=values.map((v,i)=>[i*98/(values.length-1)+1,31-28*(v-min)/(max-min||1)]).join(' ');
+  return `<svg aria-hidden="true" viewBox="0 0 100 36" class="spark" preserveAspectRatio="none">
+  <polygon points="1,36 ${points} 99,36" fill="${color}" opacity=".08"/>
+  <polyline points="${points}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+}
+function stats(data){
+  return '<div class="stats">'+['CRS cutoff','Invitations issued','Candidates in pool'].slice(0,mode==='B'?3:2).map((label,i)=>{
+    const k=[3,4,7][i], v=data[0][k], change=v-data[1][k];
+    const delta=change===0?'No change':(change<0?'↓ ':'↑ ')+format(Math.abs(change));
+    return `<div class="stat"><div class="label">${label}</div><div class="value"><strong>${format(v)}</strong>
+      ${mode==='A'?`<span class="delta">${delta}</span>`:''}</div>
+      ${mode==='B'?`${spark(data,k,['var(--accent)','var(--other)','#89c6ff'][i])}<div class="delta"><b>${delta}</b> vs #${data[1][0]}</div>`:''}</div>`;
+  }).join('')+'</div>';
+}
+function trend(data){
+  const options=[5,10,0].filter(n=>n<data.length);
+  return `<section class="panel" id="trend">
+    <div class="split"><h2>${mode==='B'?'Draw trends':'CRS cutoff history'}</h2>
+    ${options.length>1?`<div class="range" role="group" aria-label="Number of draws">${options.map(n=>`<button data-count="${n}" aria-label="${n?'Last '+n:'All sample'} draws" aria-pressed="${n===count}">${n||'All'}</button>`).join('')}</div>`:''}</div>
+    <div class="legend"><span>${mode==='B'?'CRS cutoff':category}</span>${mode==='B'?'<span class="inv">Invitations</span>':''} · ${count||data.length} draws</div>
+    <div class="chart"></div></section>`;
+}
+function plot(){
+  const el=app.querySelector('.chart'), w=el.clientWidth,h=el.clientHeight,dual=mode==='B';
+  const data=group().slice(0,count||undefined).reverse();
+  const low=Math.min(...data.map(r=>r[3])),high=Math.max(...data.map(r=>r[3]));
+  const increment=high-low<20?1:10;
+  const min=Math.floor((low-2)/increment)*increment;
+  const step=Math.ceil((high-min+2)/(4*increment))*increment;
+  const left=dual?47:34, right=w-(dual?46:35),b=h-29,t=16;
+  const x=i=>left+(right-left)*i/(data.length-1),y=v=>b-(b-t)*(v-min)/(4*step);
+  const maxInv=Math.ceil(Math.max(...data.map(r=>r[4]))/4000)*4000;
+  const points=data.map((r,i)=>[x(i),y(r[3])]).join(' ');
+  const last=data.at(-1),focus=y(last[3]),bw=Math.min(31,(right-34)/data.length*.54);
+  const labels=Math.min(data.length,Math.max(3,Math.floor((right-left)/85)+1));
+  const visible=new Set(Array.from({length:labels},(_,i)=>Math.round(i*(data.length-1)/(labels-1))));
+  el.innerHTML=`<svg role="group" aria-label="Cutoff by draw, oldest to newest" viewBox="0 0 ${w} ${h}">
+    <defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".18"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    ${Array.from({length:5},(_,i)=>{
+      let v=min+i*step;
+      return `<path d="M${left} ${y(v)}H${right}" stroke="var(--line)" stroke-dasharray="4 4"/><text y="${y(v)+4}" x="0">${v}</text>
+      ${dual?`<text y="${y(v)+4}" x="${w}" text-anchor="end">${i?i*maxInv/4000+'k':0}</text>`:''}`;
+    }).join('')}
+    ${dual?data.map((r,i)=>{
+      const height=(b-t)*r[4]/maxInv;
+      return `<rect x="${x(i)-bw/2}" y="${b-height}" width="${bw}" height="${height}" rx="3" fill="var(--other)" opacity=".56"/>`;
+    }).join(''):mode==='A'?`<polygon points="34,${b} ${points} ${right},${b}" fill="url(#fade)"/>`:''}
+    <polyline points="${points}" fill="none" stroke="var(--accent)" stroke-width="2.7" stroke-linejoin="round"/>
+    ${data.map((r,i)=>`<circle cx="${x(i)}" cy="${y(r[3])}" r="4" fill="var(--paper)" stroke="var(--accent)" stroke-width="2.4"/>
+      ${visible.has(i)?`<text x="${x(i)}" y="${h-4}" text-anchor="middle">${date(r)}${i===0||i===data.length-1?' ’'+r[1].slice(2,4):''}</text>`:''}`).join('')}
+    ${dual?'':`<rect x="${right-18}" y="${focus<32?focus+10:focus-32}" width="36" height="22" rx="${mode==='A'?5:0}" fill="var(--accent)"/><text class="end" x="${right}" y="${focus<32?focus+25:focus-17}" text-anchor="middle">${last[3]}</text>`}
+    ${data.map((r,i)=>`<g class="plot-target" tabindex="0" aria-label="${date(r,true)}, cutoff ${r[3]}, ${format(r[4])} invitations">
+      <line x1="${x(i)}" x2="${x(i)}" y1="0" y2="${b}" stroke="var(--accent)" opacity="0"/>
+      <rect x="${i?x(i)-(x(1)-left)/2:0}" width="${i===0?left+(x(1)-left)/2:i===data.length-1?w-right+(x(1)-left)/2:x(1)-left}" height="${b}" fill="transparent"/></g>`).join('')}
+    </svg><div class="tip" hidden></div>`;
+  const tip=el.querySelector('.tip');
+  el.querySelectorAll('.plot-target').forEach((item,i)=>{
+    const r=data[i];
+    item.onpointerenter=item.onfocus=()=>{
+      tip.innerHTML=`#${r[0]} · ${date(r,true)}<br>CRS ${r[3]} · ${format(r[4])} invitations`;
+      tip.hidden=false;
+      tip.style.left=Math.max(0,Math.min(x(i)-85,w-tip.offsetWidth))+'px';
+      tip.style.top=(y(r[3])<80?b-62:0)+'px';
+    };
+    item.onpointerleave=item.onblur=()=>tip.hidden=true;
+  });
+}
+function pool(r){
+  return `<section class="panel" id="pool"><div class="split"><h2>Candidate pool</h2><span class="small">${r[5]}</span></div>
+    <div class="pool-total"><strong>${format(r[7])}</strong> candidates</div>
+    <div class="split small"><span>CRS range</span><span>Candidates</span></div>
+    ${r[6].map((n,i)=>`<div class="band ${n===Math.max(...r[6])?'peak':''}"><span>${poolBands[i]}</span>
+      <div class="track"><i style="width:${100*n/Math.max(...r[6])}%"></i></div><b>${format(n)}</b></div>`).join('')}</section>`;
+}
+function table(){
+  return `<section class="panel" id="history"><div class="split"><h2>Recent draws</h2><button class="more" aria-expanded="${expanded}">${expanded?'Show fewer ↑':'View all →'}</button></div>
+    <table><thead><tr><th>Draw</th><th>Date</th><th>Category</th><th>Invitations</th><th>CRS</th></tr></thead>
+    <tbody>${rows.slice(0,expanded?rows.length:6).map(r=>`<tr><td>#${r[0]}</td><td>${date(r)}${expanded?', '+r[1].slice(0,4):''}</td><td>${r[2]}</td><td>${format(r[4])}</td><td>${r[3]}</td></tr>`).join('')}</tbody></table></section>`;
+}
+function render(){
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode));
+  const data=group(),r=data[0],prev=data[1],change=r[3]-prev[3];
+  const nav='<nav class="nav"><a href="#app">Overview</a><a href="#trend">Trends</a><a href="#pool">Candidate pool</a><a href="#history">Draw history</a></nav>';
+  const head=`<header><div class="wrap mast split">${mode==='C'?`<div class="date">Canada · July 2024</div>${logo}` : logo+nav}${source}</div></header>`;
+  let body;
+  if(mode==='A'){
+    body=`<main><section class="hero">${landscape()}
+      <div class="row"><div class="tag"><i></i>Latest draw #${r[0]}</div><div class="date">${date(r,true)}</div></div>
+      <h1>${category}</h1>${stats(data)}<div class="note">Previous draw #${prev[0]} · ${prev[3]} CRS · ${format(prev[4])} invitations</div>
+      </section><div class="split" style="margin-top:26px"><h2>Draw insights</h2>${select()}</div>
+      <div class="grid" style="margin-top:16px">${trend(data)}${pool(r)}</div>${table()}</main>`;
+  }else if(mode==='B'){
+    body=`<div class="console"><aside class="side"><h2 class="split">Category <span>CRS</span></h2>${cats.map((cat,i)=>`<button data-cat="${i}" aria-pressed="${cat===category}">${names[cat]}<span>${rows.find(row=>row[2]===cat)[3]}</span></button>`).join('')}</aside>
+      <main><div class="split top"><div><div class="tag">Latest draw / #${r[0]}</div><h1>${category}</h1></div><span class="date">${date(r,true)}</span>${select()}</div>
+      ${stats(data)}${trend(data)}<div class="grid">${table()}${pool(r)}</div></main></div>`;
+  }else{
+    body=`<main><div class="grid lead"><article><div class="split"><div class="tag">Draw Nº ${r[0]}</div><div class="date">${date(r,true)}</div></div>
+      <h1>${category}</h1>${stats(data)}
+      <p>The cutoff ${!change?'held steady at '+prev[3]:(change<0?'fell ':'rose ')+Math.abs(change)+' points from '+prev[3]} in the previous draw for this category on ${date(prev,true)}.</p>
+      </article><div>${trend(data)}<div style="margin-top:18px">${select()}</div></div></div>
+      <div class="grid">${table()}${pool(r)}</div></main>`;
+  }
+  app.className=mode;
+  app.innerHTML=head+`<div class="wrap">${body}<footer class="split"><span>IRCC sample data · January 2023 – July 2024</span><span>Express Entry Draws by Hunter Tran</span></footer></div>`;
+  plot();
+}
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if(!button)return;
+  const d=button.dataset;
+  if(d.mode){
+    mode=d.mode;
+    history.replaceState(null,'','#'+mode);
+    window.scrollTo(0,0);
+  }else if(d.cat!==undefined){
+    category=cats[d.cat]; count=0;
+  }else if(d.count!==undefined) count=Number(d.count);
+  else if(button.classList.contains('more'))expanded=!expanded;
+  else return;
+  render();
+  if(!d.mode)app.querySelector(d.cat!==undefined?'[data-cat="'+d.cat+'"]':d.count!==undefined?'[data-count="'+d.count+'"]':'.more').focus({preventScroll:true});
+});
+app.addEventListener('change',event=>{
+  category=cats[event.target.value];count=0;render();app.querySelector('select').focus({preventScroll:true});
+});
+window.addEventListener('resize',plot);
+render();
+</script>
+</body>
+</html>
